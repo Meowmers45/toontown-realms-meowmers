@@ -16,7 +16,7 @@ although it does send messages that allow a listener to play sounds or
 animations based on walker events.
 """
 import math
-from typing import Literal, Callable, Final
+from typing import Literal, Callable, Final, cast
 
 from direct.controls.ControlManager import CollisionHandlerRayStart
 from direct.directnotify.DirectNotifyGlobal import directNotify
@@ -26,9 +26,10 @@ from direct.showbase.MessengerGlobal import messenger
 from direct.task.Task import Task
 from direct.task.TaskManagerGlobal import taskMgr
 from panda3d.core import Vec3, Quat, Vec2, MouseButton, Point3, Mat3, ClockObject, CollisionTraverser, NodePath, BitMask32, CollisionHandlerPusher, CollisionNode, CollisionSphere, CollisionHandlerEvent, \
-    CollisionHandlerFluidPusher, ConfigVariableBool, CollisionHandlerGravity, CollisionRay
+    CollisionHandlerFluidPusher, ConfigVariableBool, CollisionHandlerGravity, CollisionRay, InputDevice
 
 from otp.avatar.Avatar import Avatar
+from toontown.toonbase import GamepadManager
 
 TURN_SMOOTHING: Final[float] = .6
 SMOOTH_TURN_RATE: Final[float] = 30
@@ -461,7 +462,7 @@ class GravityWalker(DirectObject.DirectObject):
         Check on the arrow keys and update the avatar.
         """
         self._realVelocity = self._getVelocity()
-        if self._cameraLocked:
+        if self._cameraLocked or GamepadManager.getGamepadMovementDirection() is not None:
             return self._handleModernAvatarControls(task)
 
         # get the button states:
@@ -611,7 +612,11 @@ class GravityWalker(DirectObject.DirectObject):
         self.speed = realVelocity.length()
         self.__oldDt = dt
         self._desiredDirection = self._getDesiredDirection()
-        direction = self._desiredDirection.normalized()
+
+        direction = self._desiredDirection
+        if direction.lengthSquared() > 1:
+            direction = self._desiredDirection.normalized()
+        ##onScreenDebug.add('gw normDir', direction)
 
         # jump handling
         # todo: probably migrate this out of this method and de-duplicate the code here from the legacy mover
@@ -660,10 +665,12 @@ class GravityWalker(DirectObject.DirectObject):
 
             # keep the toon stuck to the ground when going down a slope, stairs etc
             if self.lifter.getAirborneHeight() < SLOPE_AIRBORNE_THRESHOLD:
-                slopeForward = self.lifter.getContactNormal().cross(Vec3.right())
-                slopeForward.normalize()
-                velocity.setZ(slopeForward.z)
+                normal = self.lifter.getContactNormal()
+                if normal.z > 0.01:
+                    velocity.normalize()
+                    velocity.setZ(-(normal.x * velocity.x + normal.y * velocity.y) / normal.z)
             velocity.normalize()
+            velocity *= min(direction.length(), 1.0)
 
         speed = self.avatarControlForwardSpeed
         debugRunning = inputState.isSet("debugRunning")
@@ -697,7 +704,12 @@ class GravityWalker(DirectObject.DirectObject):
         horizontal: float = inputState.isSet('turnRight') - inputState.isSet('turnLeft')
         vert: float = forward - inputState.isSet('reverse')
         # todo: controller support?
+
+        if gamepadDesiredDir := GamepadManager.getGamepadMovementDirection():
+            return gamepadDesiredDir
         return Vec2(horizontal, vert)
+
+
 
     @staticmethod
     def _toWorldVelocity(direction: Vec2) -> Vec3:

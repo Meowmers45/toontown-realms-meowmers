@@ -25,6 +25,7 @@ from toontown.thirdparty import ProfanityWordList
 from toontown.thirdparty.ProfanityFilter import Profanity
 from . import ClientSettings
 from . import ToontownLoader, TTLocalizer, ToontownBattleGlobals, ControlManager, ToontownGlobals, HotkeySettings
+from .GamepadManager import GamepadManager
 from .ToontownFrameRateMeter import ToontownFrameRateMeter
 
 #if TYPE_CHECKING:
@@ -269,6 +270,8 @@ class ToonBase(OTPBase.OTPBase):
 
         #loadPrcFileData('osd', 'on-screen-debug-enabled true')
 
+        self.gamepadMgr = GamepadManager()
+        self.gamepadMgr.detectGamepad()
 
     def setupTextProperties(self):
         tpm = TextPropertiesManager.getGlobalPtr()

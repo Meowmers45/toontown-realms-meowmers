@@ -571,6 +571,13 @@ class CameraSensitivity(FloatSetting):
     DEFAULT = 0.24
     MIN = 0.1
     MAX = 1.0
+    
+class GamepadCameraSensitivity(FloatSetting):
+    SETTINGS_FILE = ClientSettingsManager
+    CATEGORY = SettingsCategory.CONTROL
+    DEFAULT = 0.5
+    MIN = 0.1
+    MAX = 1.0
 
 # == HIDDEN ==
 class LastWelcomeVersion(StringSetting):

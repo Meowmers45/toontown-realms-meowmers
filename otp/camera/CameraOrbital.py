@@ -11,7 +11,7 @@ from otp.camera.CameraBase import CameraBase
 from otp.camera.CameraGlobals import *
 from otp.otpbase import OTPGlobals
 from toontown.sandbox.DistributedPropGenerator import DistributedPropGenerator
-from toontown.toonbase import ClientSettings, HotkeySettings
+from toontown.toonbase import ClientSettings, HotkeySettings, GamepadManager
 
 TURN_SMOOTHING: Final[float] = .8
 SMOOTH_TURN_RATE: Final[float] = 15
@@ -82,7 +82,6 @@ class CameraOrbital(CameraBase):
         if hasattr(base, 'oobeMode') and base.oobeMode:
             return task.cont
 
-        isMoving = self.isAvatarMoving() or base.localAvatar.isPresentingPie or DistributedPropGenerator.editorOpen
         if self._mouseDelta[0] or self._mouseDelta[1]:
             dx, dy = self._mouseDelta
 
@@ -131,9 +130,11 @@ class CameraOrbital(CameraBase):
             return task.done
         curr: float = self.__cameraAttachPoint.getH(base.render)
         target: float = self.avatar.getH(base.render) % 360
-        if self.isAvatarMoving():
+        if self.isAvatarMoving() or GamepadManager.getGamepadMovementDirection() is not None:
             self.__lerpActive = True
         if abs(curr - target) < .2:
+            self.__lerpActive = False
+        if GamepadManager.getGamepadCameraDirection() is not None:
             self.__lerpActive = False
 
         if __debug__:
@@ -147,7 +148,7 @@ class CameraOrbital(CameraBase):
         elif angleDiff < -180:
             angleDiff += 360
 
-        lerpRatio = 1 - pow(TURN_SMOOTHING, base.clock.getDt() * SMOOTH_TURN_RATE)
+        lerpRatio = 1 - pow(TURN_SMOOTHING, base.clock.getDt() * (SMOOTH_TURN_RATE if GamepadManager.getGamepadMovementDirection() is None else SMOOTH_TURN_RATE/3))
         result: float = curr + (angleDiff * lerpRatio)
 
         # Normalize the result to be between 0 and 360
@@ -263,6 +264,17 @@ class CameraOrbital(CameraBase):
         """ Check if the camera is obstructed and handle it """
         if hasattr(base, 'oobeMode') and base.oobeMode:
             return task.cont
+
+        # we will check controller camera input regardless of if we're right clicking so we'll throw this here
+        if (gamepadInput:=GamepadManager.getGamepadCameraDirection()) is not None:
+            dx = gamepadInput.getX() * base.clock.getDt()
+            dy = -gamepadInput.getY() * base.clock.getDt()
+            sensitivity = ClientSettings.GamepadCameraSensitivity.get()*500
+            self.__cameraAttachPoint.setH(self.__cameraAttachPoint, -dx * sensitivity)
+            pitch = bound(self.__cameraAttachPoint.getP() + -dy * sensitivity, ORBIT_MIN_PITCH, ORBIT_MAX_PITCH)
+            self.__cameraAttachPoint.setP(pitch)
+            self.__cameraAttachPoint.setR(render, 0)
+
         self.__recalcCameraSphere()
         self.__cameraAttachPoint.setPos(self.avatar, Vec3(0, 0, lerp(self.avatar.getHeight(), self.avatar.getHeight(), (-14 - self.__zoom) / -12)))
 
