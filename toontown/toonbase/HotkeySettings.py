@@ -7,6 +7,7 @@ from enum import IntEnum
 from typing import List, Type
 
 from otp.camera.CameraGlobals import CameraMode
+from otp.otpbase import OTPLocalizer, OTPGlobals
 from otp.settings.TOMLSettings import TOMLSettings
 from toontown.social.SocialGlobals import ELoginPopupTypes, ETeleportRequestTypes
 from toontown.toonbase.SettingsBase import SettingsCategory, FloatSetting, BoolSetting, IntegerSetting, StringSetting, EnumSetting, ListSetting, SettingBase
@@ -199,3 +200,53 @@ def getAllHotkeys() -> List[type]:
                 continue
             keys.append(item)
     return keys
+
+
+# OTPGlobals.AllHotkeys uses its own key constants; map each one to the HotkeySetting class that
+# actually drives that binding. Keys missing here (e.g. the "X-up" close entries) have no setting.
+_HOTKEY_SETTING_NAMES = {
+    OTPGlobals.HotkeyMovement: {OTPGlobals.HotkeyUp: 'MoveForward',
+        OTPGlobals.HotkeyDown: 'MoveBackward',
+        OTPGlobals.HotkeyLeft: 'MoveLeft',
+        OTPGlobals.HotkeyRight: 'MoveRight',
+        OTPGlobals.HotkeyJump: 'Jump',
+        OTPGlobals.HotkeyAction: 'Action',
+        OTPGlobals.HotkeyDescend: 'FlyDescend'},
+    OTPGlobals.HotkeyInteraction: {OTPGlobals.HotkeyBook: 'ToggleBook',
+        OTPGlobals.HotkeyBookSecondary: 'ExitActivity',
+        OTPGlobals.HotkeyTasks: 'PeekTasks',
+        OTPGlobals.HotkeyInventory: 'PeekInventory',
+        OTPGlobals.HotkeyFriends: 'ToggleSocialMenu',
+        OTPGlobals.HotkeyMap: 'ToggleMiniMap',
+        OTPGlobals.HotkeyMagicMenu: 'ToggleMagicMenu',
+        OTPGlobals.HotkeyScreenshot: 'TakeScreenshot',
+        OTPGlobals.HotkeyChat: 'Chat',
+        OTPGlobals.HotkeyInteract: 'Interact'},
+    OTPGlobals.HotkeyDebug: {OTPGlobals.HotkeyDebugInfo: 'ToggleDebugOverlay',
+        OTPGlobals.HotkeyFacilityDebug: 'DebugFacility',
+        OTPGlobals.HotkeyCameraDebug: 'DebugCamera',
+        OTPGlobals.HotkeyGarbage: 'DebugGarbageCollector',
+        OTPGlobals.HotkeySync: 'DebugSync',
+        OTPGlobals.HotkeyTaskMgr: 'ToggleTaskMgrOverlay',
+        OTPGlobals.HotkeyIval: 'ToggleIvalOverlay'},
+    OTPGlobals.HotkeyMisc: {OTPGlobals.HotkeyCameraForward: 'NextCameraView',
+        OTPGlobals.HotkeyCameraBackward: 'PreviousCameraView',
+        OTPGlobals.HotkeyCameraMode: 'CameraModeMenu',
+        OTPGlobals.HotkeyPageUp: 'ZoomIn',
+        OTPGlobals.HotkeyPageDown: 'ZoomOut',
+        OTPGlobals.HotkeyNametags: 'ToggleNametagVisibility',
+        OTPGlobals.HotkeyMargins: 'ToggleMarginVisibility',
+        OTPGlobals.HotkeyOobe: 'ToggleOobeCamera'},
+}
+
+
+def getHotkeySetting(category: int, hotkey: int) -> Type[HotkeySetting] | None:
+    """Find the HotkeySetting class that drives OTPGlobals.AllHotkeys[category][hotkey]."""
+    categoryName = OTPGlobals.Hotkeys[category]
+    settingName = _HOTKEY_SETTING_NAMES.get(categoryName, {}).get(hotkey)
+    if not settingName:
+        return None
+    for key in getAllHotkeys():
+        if key.__name__ == settingName:
+            return key
+    return None

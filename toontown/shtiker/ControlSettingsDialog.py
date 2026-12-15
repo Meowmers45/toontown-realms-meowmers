@@ -7,7 +7,7 @@ from otp.otpbase import OTPLocalizer
 from panda3d.core import *
 
 from otp.otpgui import OTPGUIUtils
-from toontown.toonbase import TTLocalizer
+from toontown.toonbase import TTLocalizer, HotkeySettings
 from toontown.toonbase import ToontownGlobals
 from toontown.toontowngui import TTDialog
 from toontown.toontowngui.ToontownScrolledFrame import ToontownScrolledFrame
@@ -209,23 +209,18 @@ class ControlSettingsDialog(DirectFrame, StateData.StateData):
         base.transitions.fadeScreen(0.5)
 
         if state == 1:
-            hotkeys = ToontownGlobals.Hotkeys
-            for controlType in hotkeys:
-                controlIndex = hotkeys.index(controlType)
-                controlCategory = {}
+            # The bindings themselves live in toontown.toonbase.HotkeySettings; restoring each stored
+            # override to its default key puts every binding back the way it shipped.
+            for key in HotkeySettings.getAllHotkeys():
+                stored = HotkeySettings.HotkeySettingsManager.data.get(key.CATEGORY.value, {})
+                if key.getSettingString() in stored:
+                    HotkeySettings.HotkeySettingsManager.setSetting(key.CATEGORY.value, key.getSettingString(),
+                                                                    key.DEFAULT)
+            HotkeySettings.HotkeySettingsManager.save()
 
-                controlDefaults = ToontownGlobals.AllHotkeys[controlIndex]
-                categoryNames = OTPLocalizer.HotkeyNames[controlIndex]
-                for key in controlDefaults.keys():
-                    default = controlDefaults.get(key)
-                    hotkeyName = categoryNames.get(key)
-                    if not hotkeyName:
-                        continue
-                    hotkeyName = hotkeyName.lower().replace(' ', '-')
-                    controlCategory[hotkeyName] = default
-
-                base.settings.updateSetting('keybinds', controlType, controlCategory)
-
+            self.controls = {}
+            self.category = 0
+            self.unknownKey = False
             base.controlManager.reloadHotkeys()
             self.infoLabel['text'] = TTLocalizer.ControlSettingsResetApplied
             self.generateHotkeyButtons()
@@ -247,14 +242,19 @@ class ControlSettingsDialog(DirectFrame, StateData.StateData):
         hotkeys = ToontownGlobals.AllHotkeys[index].keys()
         categoryName = ToontownGlobals.Hotkeys[index]
         names = OTPLocalizer.HotkeyNames[index]
-        controlCategory = base.settings.getOption('keybinds', categoryName, {})
-        self.controls[categoryName] = controlCategory
+        controlCategory = {}
         btns = []
         for hotkey in hotkeys:
             hotkeyName = names.get(hotkey)
             if not hotkeyName:
                 continue
-            keyName = base.controlManager.getControlName(controlCategory.get(base.controlManager.parseHotkey(index, hotkey)))
+            keySetting = HotkeySettings.getHotkeySetting(index, hotkey)
+            if keySetting is not None:
+                key = keySetting.get()
+                controlCategory[keySetting] = key
+            else:
+                key = ToontownGlobals.AllHotkeys[index][hotkey]
+            keyName = base.controlManager.getControlName(key)
             if keyName == ToontownGlobals.InvalidKey:
                 self.unknownKey = True
 
@@ -267,6 +267,7 @@ class ControlSettingsDialog(DirectFrame, StateData.StateData):
             button.bind(DGG.B1RELEASE, self.__changeKey, extraArgs = [index, hotkey])
             self.keyButtons.append((index, hotkey, button, label))
             btns.append(button)
+        self.controls[categoryName] = controlCategory
         self.hotkeysList.addItems(*btns)
 
     def __changeKey(self, category, id, event):
@@ -362,8 +363,11 @@ class ControlSettingsDialog(DirectFrame, StateData.StateData):
         return hotkeys
 
     def applyChanges(self):
-        for category in self.controls.keys():
-            categoryInfo = self.controls.get(category)
-            base.settings.updateSetting('keybinds', category, categoryInfo)
-
+        # Bindings are read from (and must be written to) the HotkeySettings manager, not base.settings.
+        for categoryName, categoryInfo in self.controls.items():
+            for keySetting, key in categoryInfo.items():
+                HotkeySettings.HotkeySettingsManager.setSetting(keySetting.CATEGORY.value,
+                                                                keySetting.getSettingString(),
+                                                                key)
+        HotkeySettings.HotkeySettingsManager.save()
         base.controlManager.reloadHotkeys()

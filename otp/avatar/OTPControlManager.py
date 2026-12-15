@@ -1,16 +1,19 @@
-from direct.controls import ControlManager
 from typing import Dict
 
 from direct.controls.InputState import InputStateToken
 from direct.showbase.InputStateGlobal import inputState
 
 from toontown.toonbase import HotkeySettings
+from toontown.toonbase.ControlManager import ControlManager
 
 
-class OTPControlManager(ControlManager.ControlManager):
+class OTPControlManager(ControlManager):
 
     def __init__(self, enable = True):
+        # ControlManager holds the hotkey binds / changing state the keybind settings dialog drives
+        ControlManager.__init__(self)
         assert self.notify.debugCall(id(self))
+        self.controlManager = self  # base.controlManager.getControlName() is used by the dialog
         self.inputStateTokens: Dict[str, InputStateToken] = {}
         self.controls = {}
         self.currentControls = None
@@ -66,6 +69,14 @@ class OTPControlManager(ControlManager.ControlManager):
 
         if self.currentControls:
             self.currentControls.enableAvatarControls()
+
+    def reloadHotkeys(self, realtime = False):
+        if not self.isEnabled:
+            return
+        # Re-watch the movement keys so new bindings take effect immediately. disable()/enable()
+        # swaps the input tokens without toggling the avatar controls off and on again.
+        self.disable()
+        self.enable()
 
     def setStrafing(self, wantStrafe):
         """

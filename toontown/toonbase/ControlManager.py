@@ -22,6 +22,7 @@ class ControlManager(DirectObject):
     def __init__(self):
         DirectObject.__init__(self)
         self.changing = False
+        self.isEnabled = False
         self.disableChat = 1
         self.disabledHotkeys = []
         self.activeHotkeys = []
@@ -66,6 +67,12 @@ class ControlManager(DirectObject):
     def getChanging(self):
         return self.changing
 
+    def enable(self):
+        self.isEnabled = True
+
+    def disable(self):
+        self.isEnabled = False
+
     def hotkeyPressed(self, hotkeyName, hotkey, key, event=None):
         self.notify.info(hotkeyName)
         if not self.getChanging() and key not in self.disabledHotkeys:
@@ -84,10 +91,12 @@ class ControlManager(DirectObject):
             messenger.send(hotkeyName)
 
     def getKeyName(self, category: str, hotkey: int) -> str:
-        controlCategory: Dict = base.settings.getOption('keybinds', category, {})
         categoryInd = ToontownGlobals.Hotkeys.index(category)
         defaultDict = getattr(ToontownGlobals, 'Hotkey' + ToontownGlobals.Hotkeys[categoryInd].capitalize() + 'Defaults')
-        return controlCategory.get(base.controlManager.parseHotkey(category, hotkey), defaultDict[hotkey])
+        keySetting = HotkeySettings.getHotkeySetting(categoryInd, hotkey)
+        if keySetting is None:
+            return defaultDict[hotkey]
+        return keySetting.get()
 
     @staticmethod
     def getControlName(name, label=False):
