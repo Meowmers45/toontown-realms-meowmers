@@ -11,7 +11,7 @@ from libsm64 import SM64Globals, SM64Bindings
 SLEEP_ACTIONS = (SM64Bindings.ACT_START_SLEEPING, SM64Bindings.ACT_SLEEPING)
 
 # Keys are polled (not event-driven) so held modifiers like Ctrl never swallow the arrow keys
-BUTTON_A = (KeyboardButton.control(), KeyboardButton.lcontrol(), KeyboardButton.rcontrol())  # jump
+BUTTON_A = (KeyboardButton.space(), KeyboardButton.lcontrol(), KeyboardButton.rcontrol())  # jump
 BUTTON_B = (KeyboardButton._del(),)  # punch / dive
 BUTTON_Z = (KeyboardButton.asciiKey('c'),)  # crouch
 STICK_BUTTONS = ((KeyboardButton.left(), (1, 0)), (KeyboardButton.right(), (-1, 0)),
