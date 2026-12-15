@@ -102,3 +102,12 @@ offline.dist.zip
 /offline.dist_TEST
 /OFFLIN~1.installer-build
 offline-setup.exe
+
+# libsm64 build output + SM64 ROM (never commit Nintendo
+# assets or machine-specific binaries)
+libsm64/libsm64-src/
+libsm64/libsm64.so
+libsm64/libsm64.dylib
+libsm64/sm64.dll
+libsm64/sm64.z64
+tests/sm64_stub_build/

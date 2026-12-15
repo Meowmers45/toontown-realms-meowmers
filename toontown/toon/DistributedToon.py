@@ -17,6 +17,7 @@ from otp.speedchat import SCDecoders
 from otp.chat import TalkAssistant
 from . import Toon
 from direct.task.Task import Task
+from direct.task.TaskManagerGlobal import taskMgr
 from direct.distributed import DistributedSmoothNode
 from direct.distributed import DistributedObject
 from toontown.hood import ZoneUtil
@@ -230,6 +231,9 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.locked = False
         self.muted = False
         self.transitioning = False
+        self.marioMode = 0
+        self.mario = None
+        self.marioRetryTaskName = None
         self.immortalMode = False
         self.tempImmortalMode = False
         self.unlimitedGags = False
@@ -291,6 +295,7 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.setTrophyScore(0)
         self.removeGMIcon()
         self.removeCustomIcon()
+        self.destroyMario()
         self.cleanupIntervals()
         if self.doId in self.cr.toons:
             del self.cr.toons[self.doId]
@@ -331,6 +336,8 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         DistributedPlayer.DistributedPlayer.announceGenerate(self)
         if self.animFSM.getCurrentState().getName() == 'off':
             self.setAnimState('neutral')
+        if self.marioMode:
+            self.applyMarioMode()
         self._startZombieCheck()
         self.updateKartActive()
 
@@ -339,6 +346,95 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
 
         if self.isPlayerControlled():
             self.collNode.setIntoCollideMask(ToontownGlobals.PieBitmask)
+
+    # Mario mode (libsm64)
+    def setMarioMode(self, flag):
+        self.marioMode = flag
+        if self.isGenerated():
+            self.applyMarioMode()
+
+    def getMarioMode(self):
+        return self.marioMode
+
+    def isMario(self):
+        return self.marioMode and self.mario is not None and self.mario.isValid()
+
+    def applyMarioMode(self):
+        if self.marioMode:
+            self.__createRemoteMario()
+        else:
+            self.destroyMario()
+
+    def __createRemoteMario(self):
+        if self.mario is not None:
+            return
+        from libsm64 import SM64Manager, MarioSplash
+        manager = SM64Manager.get()
+        if not manager.ensureInit():
+            return
+        MarioSplash.install(manager)
+        if manager.surfaceCount == 0:
+            manager.recenter(self.getPos(render))
+        from libsm64.SM64Mario import SM64Mario
+        mario = SM64Mario(manager, self.getPos(render), isLocal=False)
+        if not mario.isValid():
+            mario.destroy()
+            self.__scheduleMarioRetry()
+            return
+        mario.setFollowNode(self)
+        self.mario = mario
+        self.hideToonForMario()
+
+    def __scheduleMarioRetry(self):
+        if self.marioRetryTaskName is None:
+            self.marioRetryTaskName = self.uniqueName('marioRetry')
+            taskMgr.doMethodLater(2.0, self.__marioRetry, self.marioRetryTaskName)
+
+    def __marioRetry(self, task):
+        self.marioRetryTaskName = None
+        if self.marioMode and self.mario is None:
+            self.__createRemoteMario()
+        return task.done
+
+    def destroyMario(self):
+        if self.marioRetryTaskName is not None:
+            taskMgr.remove(self.marioRetryTaskName)
+            self.marioRetryTaskName = None
+        if self.mario is not None:
+            self.mario.destroy()
+            self.mario = None
+        self.showToonAfterMario()
+
+    def hideToonForMario(self):
+        self.getGeomNode().hide()
+        if hasattr(self, 'dropShadow') and self.dropShadow is not None and not self.dropShadow.isEmpty():
+            self.dropShadow.hide()
+        self.setDisplayName(self.getName())
+
+    def showToonAfterMario(self):
+        if self.isEmpty():
+            return
+        self.getGeomNode().show()
+        if hasattr(self, 'dropShadow') and self.dropShadow is not None and not self.dropShadow.isEmpty():
+            self.dropShadow.show()
+        self.setDisplayName(self.getName())
+
+    def getMarioDisplayName(self, name):
+        # "(Playing As Mario)" in red under the Toon's name while Mario is in play
+        if self.isMario() and name == self.getName():
+            return name + '\n\1red\1' + TTLocalizer.SM64PlayingAsMario + '\2'
+        return name
+
+    def setMarioState(self, action, animID, animFrame, faceAngle, forwardVel, velX, velY, velZ, stickX, stickY, buttons,
+                      flags):
+        if self.mario is not None and not self.mario.isLocal:
+            self.mario.setNetState(action, animID, animFrame, faceAngle, forwardVel, velX, velY, velZ, stickX, stickY,
+                                   buttons, flags)
+
+    def setMarioReaction(self, kind):
+        # Another player's Mario came back from a battle: play the matching voice line (pose comes via setMarioState)
+        if self.mario is not None and not self.mario.isLocal and self.mario.isValid():
+            self.mario.playReactionSound(kind)
 
     def _handleClientCleanup(self):
         if self.track != None:
@@ -1015,6 +1111,8 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         extraArgs.insert(0, animIndex)
         if base.localAvatar.ghostMode or not self.ghostMode:
             self.doEmote(animIndex, animMultiplier, ts, callback, extraArgs)
+            if self.mario is not None and self.mario.isValid():
+                self.mario.playEmote(animIndex)
         return
 
     def setCogStatus(self, cogStatusList):
@@ -2365,6 +2463,7 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             return 0
 
     def setDisplayName(self, str):
+        str = self.getMarioDisplayName(str)
         if not self.getTransformationsIndex(ToontownGlobals.TransformationCog):
             self.setFancyNametag(name=str)
         else:

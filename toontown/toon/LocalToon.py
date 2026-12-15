@@ -52,6 +52,7 @@ from toontown.toon import ElevatorNotifier
 from toontown.toonbase import HotkeySettings
 from toontown.toonbase import ToontownGlobals, ClientSettings
 from toontown.toonbase.ToontownGlobals import *
+from libsm64.SM64Globals import headingToFaceAngle
 from toontown.toontowngui import CameraMenu, MagicMenu, NotificationGUI
 from toontown.toontowngui import NewsPageButtonManager
 from toontown.toontowngui.AnimatedButton import AnimatedButton
@@ -206,6 +207,10 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
             self.prevToonIdx = 0
             self.laffMeter = None
             self.laffMeterTextColor = (0, 0, 0)
+            self.marioController = None
+            self.marioSuspended = False
+            self.marioVictoryPending = False
+            self.marioDefeatPending = False
             self.debugLabel = None
             self.taskDebugLabel = None
             self.pythonVersion = '.'.join([str(id) for id in sys.version_info[:3]])
@@ -371,6 +376,8 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         DistributedToon.DistributedToon.announceGenerate(self)
 
     def disable(self):
+        self.setMarioMode(0)
+        self.destroyMarioButton()
         self.laffMeter.destroy()
         del self.laffMeter
         self.questMap.destroy()
@@ -427,6 +434,206 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
 
     def disableBodyCollisions(self):
         pass
+
+    # Mario mode (libsm64)
+    def isMarioDisguised(self):
+        # Toontown Realms replaced Cog suits with transformations: a Cog transformation is a disguise
+        return self.getTransformationsIndex(ToontownGlobals.TransformationCog)
+
+    def toggleMarioMode(self):
+        from libsm64 import SM64Manager
+        manager = SM64Manager.get()
+        # An explicit toggle always wins over a pending automatic restore (book / zone change)
+        self.marioSuspended = False
+        self.marioVictoryPending = False
+        self.marioDefeatPending = False
+        if self.marioMode:
+            self.b_setMarioMode(0)
+            return "Welcome back, Toon!"
+        if self.isMarioDisguised():
+            return "Mario can't wear a Cog disguise. Take it off first."
+        if not self.avatarControlsEnabled:
+            return 'Mario can only take over while your Toon is free to walk around.'
+        if not manager.isAvailable():
+            return manager.getMissingMessage()
+        if not manager.ensureInit():
+            return 'libsm64 failed to initialize. Check the client log for details.'
+        self.b_setMarioMode(1)
+        if not self.marioMode:
+            return "Couldn't spawn Mario here: no ground was found under your Toon. Try another spot."
+        return "It's-a me, Mario! WASD/Arrows: move, Ctrl: jump, Delete: punch, C: crouch, T: chat."
+
+    def b_setMarioMode(self, flag):
+        self.setMarioMode(flag)
+        self.d_setMarioMode(self.marioMode)
+
+    def exitMarioModeForBattle(self):
+        # Cogs only fight Toons: park Mario when a battle starts; he comes back once you're walking again
+        if not self.marioMode:
+            return
+        self.suspendMarioMode()
+        self.setSystemMessage(0, 'Spellbook: Cogs only battle Toons - Mario will be back after the battle!', WhisperPopup.WTSystem)
+
+    def suspendMarioMode(self):
+        # Toontown needs the Toon (book, teleport, tunnels, doors, NPCs...): hand back the Toon for now
+        if not self.marioMode:
+            return
+        self.b_setMarioMode(0)
+        self.marioSuspended = True
+
+    def resumeMarioMode(self):
+        # Back in a walkable place: bring Mario back if he was only suspended (not switched off on purpose)
+        if not self.marioSuspended:
+            return
+        self.marioSuspended = False
+        if self.marioMode or self.isMarioDisguised() or not self.avatarControlsEnabled:
+            return
+        self.b_setMarioMode(1)
+        victory, defeat = self.marioVictoryPending, self.marioDefeatPending
+        self.marioVictoryPending = self.marioDefeatPending = False
+        if not self.marioMode:
+            return
+        if victory and self.mario is not None:
+            self.mario.playVictoryDance()
+            self.d_setMarioReaction(self.mario.ReactionVictory)
+            self.setSystemMessage(0, 'Spellbook: ' + TTLocalizer.SM64MarioHereWeGo, WhisperPopup.WTSystem)
+        elif defeat and self.mario is not None:
+            self.mario.playDefeatSlump()
+            self.d_setMarioReaction(self.mario.ReactionDefeat)
+            self.setSystemMessage(0, 'Spellbook: ' + TTLocalizer.SM64MarioMammaMia, WhisperPopup.WTSystem)
+        else:
+            self.setSystemMessage(0, 'Spellbook: ' + TTLocalizer.SM64MarioBack, WhisperPopup.WTSystem)
+
+    def giveMarioCap(self, capName):
+        if not self.isMario():
+            return 'Switch to Mario first (~mario) before choosing a cap.'
+        return self.mario.giveCap(capName)
+
+    def setCogIndex(self, *args, **kwargs):
+        DistributedToon.DistributedToon.setCogIndex(self, *args, **kwargs)
+        if self.marioMode and self.isMarioDisguised():
+            self.b_setMarioMode(0)
+            self.setSystemMessage(0, 'Spellbook: Mario Mode ended - Mario does not wear Cog disguises!', WhisperPopup.WTSystem)
+        if self.isMarioDisguised():
+            self.hideMarioButton()
+
+    def requestMarioToggle(self):
+        # On-screen Mario/Toon button (the `~mario` magic word is the other way in)
+        chatMgr = getattr(self, 'chatMgr', None)
+        if chatMgr is not None and hasattr(chatMgr, 'fsm') and chatMgr.fsm.getCurrentState().getName() != 'mainMenu':
+            return
+        if not (self.marioMode or self.avatarControlsEnabled):
+            return
+        self.setSystemMessage(0, 'Spellbook: ' + self.toggleMarioMode(), WhisperPopup.WTSystem)
+        from libsm64 import SM64Manager, SM64Bindings
+        SM64Manager.get().playSound(SM64Bindings.SOUND_MENU_CLICK_FILE_SELECT)
+
+    # On-screen Mario/Toon switch next to the laff meter (shown while walking, like the book button)
+    def createMarioButton(self):
+        gui = loader.loadModel('phase_3/models/gui/quit_button')
+        self.marioButton = DirectButton(parent=aspect2d, relief=None, image=(gui.find('**/QuitBtn_UP'), gui.find('**/QuitBtn_DN'), gui.find('**/QuitBtn_RLVR')), image_scale=(0.62, 1, 0.75), image_color=(0.85, 0.15, 0.1, 1), text='', text_scale=0.045, text_fg=(1, 1, 1, 1), text_shadow=(0, 0, 0, 1), text_pos=(0, -0.013), text_font=ToontownGlobals.getInterfaceFont(), pos=(-0.98, 0, -0.92), sortOrder=100, command=self.requestMarioToggle)
+        self.marioButton.setName('marioToggleButton')
+        gui.removeNode()
+        # hover tooltip, Toontown style: appears above the button while the mouse is over it
+        self.marioButtonTip = DirectLabel(parent=self.marioButton, relief=None, text='', text_scale=0.05, text_fg=(1, 1, 1, 1), text_shadow=(0, 0, 0, 1), text_font=ToontownGlobals.getInterfaceFont(), pos=(0, 0, 0.1), sortOrder=101)
+        self.marioButtonTip.setName('marioToggleButtonTip')
+        self.marioButtonTip.hide()
+        self.marioButton.bind(DirectGuiGlobals.ENTER, self.__showMarioButtonTip)
+        self.marioButton.bind(DirectGuiGlobals.EXIT, self.__hideMarioButtonTip)
+        self.marioButton.hide()
+        self.updateMarioButton()
+
+    def __showMarioButtonTip(self, event = None):
+        if getattr(self, 'marioButtonTip', None) is not None:
+            self.marioButtonTip.show()
+
+    def __hideMarioButtonTip(self, event = None):
+        if getattr(self, 'marioButtonTip', None) is not None:
+            self.marioButtonTip.hide()
+
+    def updateMarioButton(self):
+        button = getattr(self, 'marioButton', None)
+        if button is None:
+            return
+        if self.marioMode:
+            button['text'] = TTLocalizer.SM64ButtonToon
+            button['image_color'] = (0.25, 0.55, 0.95, 1)
+            self.marioButtonTip['text'] = TTLocalizer.SM64ButtonToonTip
+        else:
+            button['text'] = TTLocalizer.SM64ButtonMario
+            button['image_color'] = (0.85, 0.15, 0.1, 1)
+            self.marioButtonTip['text'] = TTLocalizer.SM64ButtonMarioTip
+
+    def showMarioButton(self):
+        if getattr(self, 'marioButton', None) is not None and not self.isMarioDisguised():
+            self.updateMarioButton()
+            self.marioButton.show()
+
+    def hideMarioButton(self):
+        if getattr(self, 'marioButton', None) is not None:
+            self.marioButton.hide()
+            self.__hideMarioButtonTip()
+
+    def destroyMarioButton(self):
+        if getattr(self, 'marioButton', None) is not None:
+            self.marioButton.destroy()
+            self.marioButton = None
+            self.marioButtonTip = None
+
+    def d_setMarioMode(self, flag):
+        self.sendUpdate('setMarioMode', [flag])
+
+    def d_setMarioState(self, *args):
+        self.sendUpdate('setMarioState', list(args))
+
+    def d_setMarioReaction(self, kind):
+        self.sendUpdate('setMarioReaction', [kind])
+
+    def applyMarioMode(self):
+        self.__applyMarioMode()
+        self.updateMarioButton()
+
+    def __applyMarioMode(self):
+        if self.marioMode:
+            if self.mario is not None:
+                return
+            from libsm64 import SM64Manager, MarioSplash
+            from libsm64.SM64Mario import SM64Mario
+            from libsm64.LocalMarioController import LocalMarioController
+            manager = SM64Manager.get()
+            if not manager.ensureInit():
+                self.marioMode = 0
+                return
+            MarioSplash.install(manager)
+            pos = self.getPos(render)
+            manager.recenter(pos)
+            mario = SM64Mario(manager, pos, isLocal=True)
+            if not mario.isValid():
+                mario.destroy()
+                self.marioMode = 0
+                return
+            mario.setFaceAngle(headingToFaceAngle(self.getH(render)))
+            self.mario = mario
+            self.marioController = LocalMarioController(self, mario, manager)
+            self.hideToonForMario()
+            if self.avatarControlsEnabled:
+                self.marioController.grabControls()
+        else:
+            if self.marioController is not None:
+                self.marioController.destroy()
+                self.marioController = None
+            self.destroyMario()
+
+    def enableAvatarControls(self):
+        LocalAvatar.LocalAvatar.enableAvatarControls(self)
+        if self.marioController is not None:
+            self.marioController.grabControls()
+
+    def disableAvatarControls(self):
+        if self.marioController is not None:
+            self.marioController.releaseControls()
+        LocalAvatar.LocalAvatar.disableAvatarControls(self)
+
 
     def delete(self):
         try:
@@ -553,6 +760,7 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         else:
             self.laffMeter.setPos(0.133, 0.0, 0.13)
         self.laffMeter.stop()
+        self.createMarioButton()
 
         from toontown.quest import QuestMap
         self.questMap = QuestMap.QuestMap(self)

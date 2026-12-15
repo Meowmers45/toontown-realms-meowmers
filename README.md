@@ -19,6 +19,20 @@ Pull Requests that improve, update, finish, or fix any aspect of the game are we
 Toontown Realms uses a unique version of Panda3D. 
 https://github.com/ttoff/panda3d
 
+**Mario Mode (libsm64)**
+===============
+
+Type `~mario` in chat (or use the on-screen Mario/Toon button next to the laff meter) to swap your Toon for Mario
+running on real Super Mario 64 physics (and again to swap back).
+
+This requires building [libsm64](https://github.com/libsm64/libsm64) and supplying your own SM64 US ROM - see
+[`libsm64/README.md`](libsm64/README.md) for setup, controls and details. Nothing from Nintendo is included.
+
+Because other players' Marios can't be shown without it, the client asks for libsm64 + the ROM before connecting
+(`sm64-required 0` in `config/general.prc` bypasses this check). The `astron/dclass/ttoff.dc` file gained the
+`setMarioMode` / `setMarioState` / `setMarioReaction` fields, so the Astron, UberDOG, AI and client must all run from
+this updated source.
+
 **Credits**
 ================
 

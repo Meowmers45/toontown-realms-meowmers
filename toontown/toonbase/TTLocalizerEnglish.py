@@ -11801,3 +11801,14 @@ StatusEffectUnderPressure = 'Under Pressure!'
 StatusEffectVolcanicCycle = 'Volcanic Cycle!'
 StatusEffectVolcanicEnvironment = 'Volcanic Environment!'
 StatusEffectProactive = 'Proactive!'
+
+# Mario Mode (libsm64)
+SM64MissingDialog = "Mario Mode needs libsm64 to show other players' Marios, but this client is missing the %s.\n\nRun libsm64/build_libsm64.sh and copy your sm64.z64 ROM into libsm64/, then start Toontown again."
+SM64MarioBack = "It's-a me! Mario's back."
+SM64ButtonMario = "Mario"
+SM64ButtonToon = "Toon"
+SM64ButtonMarioTip = "Switch to Mario"
+SM64ButtonToonTip = "Back to Toon"
+SM64PlayingAsMario = "(Playing As Mario)"
+SM64MarioHereWeGo = "Here we go!"
+SM64MarioMammaMia = "Mamma mia!"

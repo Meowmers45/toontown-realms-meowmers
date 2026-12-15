@@ -217,6 +217,7 @@ class Place(StateData.StateData, SocialMenuManager.SocialMenuManager):
         base.localAvatar.acceptOnscreenHooks()
         self.walkStateData.fsm.request('walking')
         self.enablePeriodTimer()
+        base.localAvatar.resumeMarioMode()
 
     def exitWalk(self):
         if hasattr(base.cr, 'propGenerator') and base.cr.propGenerator:
@@ -227,6 +228,9 @@ class Place(StateData.StateData, SocialMenuManager.SocialMenuManager):
         self.disablePeriodTimer()
         messenger.send('wakeup')
         self.walkStateData.exit()
+        # Everything outside 'walk' (book, teleports, tunnels, doors, NPCs, battles) animates the Toon:
+        # park Mario and bring him back when we are walking again
+        base.localAvatar.suspendMarioMode()
         self.ignore(self.walkDoneEvent)
         base.localAvatar.setTeleportAvailable(0)
         self.ignore('teleportQuery')
@@ -772,6 +776,9 @@ class Place(StateData.StateData, SocialMenuManager.SocialMenuManager):
             callback = self.__diedDone
         base.localAvatar.laffMeter.start()
         base.camera.wrtReparentTo(render)
+        if getattr(base.localAvatar, 'marioSuspended', False):
+            # Mario was parked for the battle we just lost: he slumps when he comes back
+            base.localAvatar.marioDefeatPending = True
         base.localAvatar.b_setAnimState('Died', 1, callback, [requestStatus])
         base.localAvatar.obscureMoveFurnitureButton(1)
         return

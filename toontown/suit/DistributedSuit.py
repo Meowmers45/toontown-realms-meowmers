@@ -407,8 +407,30 @@ class DistributedSuit(DistributedSuitBase.DistributedSuitBase, DelayDeletable):
     def __handleToonCollision(self, collEntry):
         if ClientSettings.CogInteraction.get():
             self.__createInteractHint()
-        else:
-            self.__enterBattle()
+            return
+        if not self.__wantsMarioCollisionBattle():
+            return
+        self.__enterBattle()
+
+    def __wantsMarioCollisionBattle(self):
+        # Mario only picks a fight when he lands a hit: plain bumps let him dodge the Cog
+        if not base.localAvatar.isMario():
+            return True
+        if not base.localAvatar.mario.isAttacking():
+            return False
+        self.__playMarioHitEffect()
+        return True
+
+    def __playMarioHitEffect(self):
+        # puff of dust on the Cog plus SM64's "bonk" the instant Mario's attack connects
+        from toontown.effects import DustCloud
+        from libsm64 import SM64Manager, SM64Bindings
+        dustCloud = DustCloud.DustCloud(fBillboard=1, wantSound=0)
+        dustCloud.setZ(self.getHeight() * 0.5)
+        dustCloud.setScale(0.5)
+        dustCloud.createTrack()
+        Sequence(Func(dustCloud.reparentTo, self), dustCloud.track, Func(dustCloud.destroy), name='marioHitDust-%d' % self.doId).start()
+        SM64Manager.get().playSound(SM64Bindings.SOUND_ACTION_BONK)
 
     def __enterBattle(self):
         if not base.localAvatar.wantBattles:

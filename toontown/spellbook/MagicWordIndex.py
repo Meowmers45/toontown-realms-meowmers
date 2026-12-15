@@ -495,6 +495,25 @@ class SetSpeed(MagicWord):
             return "Your speed has been set to {}.".format(speed)
 
 
+class Mario(MagicWord):
+    aliases = ["sm64", "mariomode", "toon"]
+    desc = "Switches between your Toon and Mario (powered by libsm64), or gives Mario a cap."
+    advancedDesc = "This Magic Word toggles Mario Mode. While active, your Toon is replaced by Mario running on real " \
+                   "Super Mario 64 physics against the level's collision geometry. Requires libsm64 and a SM64 US " \
+                   "ROM in the libsm64 folder. Controls: WASD/arrow keys move, Ctrl jumps, Delete punches, C crouches, T " \
+                   "opens chat. Use the word again to switch back to your Toon. While Mario is active, " \
+                   "pass 'wing', 'metal', 'vanish' or 'normal' to change his cap."
+    execLocation = MagicWordConfig.EXEC_LOC_CLIENT
+    affectRange = [MagicWordConfig.AFFECT_SELF]
+    arguments = [("cap", str, False, "")]
+
+    def handleWord(self, invoker, avId, toon, *args):
+        cap = args[0] if args else ""
+        if not cap:
+            return base.localAvatar.toggleMarioMode()
+        return base.localAvatar.giveMarioCap(cap)
+
+
 class MaxToon(MagicWord):
     aliases = ["idkfa"]
     desc = "Maxes out the target's stats. You can provide a gag track to exclude from the target's unlocked tracks."

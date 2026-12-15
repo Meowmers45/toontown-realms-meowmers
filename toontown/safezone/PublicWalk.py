@@ -23,6 +23,7 @@ class PublicWalk(Walk.Walk):
         self.accept('enterStickerBook', self.__handleStickerBookEntry)
         self.accept(HotkeySettings.ExitActivity.getPressed(), self.__handleOptionsEntry)
         base.localAvatar.laffMeter.start()
+        base.localAvatar.showMarioButton()
         base.localAvatar.beginAllowPies()
 
     def exit(self):
@@ -32,6 +33,7 @@ class PublicWalk(Walk.Walk):
         self.ignore('enterStickerBook')
         self.ignore(HotkeySettings.ExitActivity.getPressed())
         base.localAvatar.laffMeter.stop()
+        base.localAvatar.hideMarioButton()
         base.localAvatar.endAllowPies()
 
     def __handleStickerBookEntry(self):
