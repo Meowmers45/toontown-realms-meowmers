@@ -1,19 +1,22 @@
 from typing import Dict
 
+from direct.controls import ControlManager
 from direct.controls.InputState import InputStateToken
 from direct.showbase.InputStateGlobal import inputState
 
 from toontown.toonbase import HotkeySettings
-from toontown.toonbase.ControlManager import ControlManager
+from toontown.toonbase.ControlManager import ControlManager as HotkeyControlManager
 
 
-class OTPControlManager(ControlManager):
+class OTPControlManager(ControlManager.ControlManager):
 
     def __init__(self, enable = True):
-        # ControlManager holds the hotkey binds / changing state the keybind settings dialog drives
-        ControlManager.__init__(self)
-        assert self.notify.debugCall(id(self))
+        # This class owns Panda's control registry (add/use/get/remove + the walkers' collisions and
+        # speeds). The global hotkey binds and the "changing bindings" state the keybind settings
+        # dialog drives live in toontown.toonbase.ControlManager, so hold one and forward to it.
+        self.hotkeys = HotkeyControlManager()
         self.controlManager = self  # base.controlManager.getControlName() is used by the dialog
+        assert self.notify.debugCall(id(self))
         self.inputStateTokens: Dict[str, InputStateToken] = {}
         self.controls = {}
         self.currentControls = None
@@ -70,11 +73,53 @@ class OTPControlManager(ControlManager):
         if self.currentControls:
             self.currentControls.enableAvatarControls()
 
+    # -- hotkey binds / keybind settings dialog (toontown.toonbase.ControlManager) --
+    def setChanging(self, state):
+        self.hotkeys.setChanging(state)
+
+    def getChanging(self):
+        return self.hotkeys.getChanging()
+
+    def getControlName(self, name, label = False):
+        return self.hotkeys.getControlName(name, label)
+
+    def getKeyName(self, category, hotkey):
+        return self.hotkeys.getKeyName(category, hotkey)
+
+    def parseHotkey(self, category, hotkey):
+        return self.hotkeys.parseHotkey(category, hotkey)
+
+    def addDisabledHotkey(self, category, hotkey):
+        self.hotkeys.addDisabledHotkey(category, hotkey)
+
+    def removeDisabledHotkey(self, category, hotkey):
+        self.hotkeys.removeDisabledHotkey(category, hotkey)
+
+    def getChatDisabled(self):
+        return self.hotkeys.getChatDisabled()
+
+    @property
+    def activeHotkeys(self):
+        return self.hotkeys.activeHotkeys
+
+    @property
+    def disabledHotkeys(self):
+        return self.hotkeys.disabledHotkeys
+
+    @property
+    def disableAlphaNumericHotkeys(self):
+        return self.hotkeys.disableAlphaNumericHotkeys
+
+    @disableAlphaNumericHotkeys.setter
+    def disableAlphaNumericHotkeys(self, value):
+        self.hotkeys.disableAlphaNumericHotkeys = value
+
     def reloadHotkeys(self, realtime = False):
+        # rebind the global hotkeys, then re-watch the movement keys so new binds take effect at once
+        self.hotkeys.reloadHotkeys(realtime)
         if not self.isEnabled:
             return
-        # Re-watch the movement keys so new bindings take effect immediately. disable()/enable()
-        # swaps the input tokens without toggling the avatar controls off and on again.
+        # disable()/enable() swaps the input tokens without toggling the avatar controls off and on
         self.disable()
         self.enable()
 
@@ -180,3 +225,4 @@ class OTPControlManager(ControlManager):
         del self.controls
         del self.currentControls
         del self.inputStateTokens
+        self.hotkeys.ignoreAll()

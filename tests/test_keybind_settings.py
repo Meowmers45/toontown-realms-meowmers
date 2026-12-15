@@ -49,15 +49,58 @@ base.transitions.noTransitions = lambda *args, **kwargs: None
 
 from otp.avatar import OTPControlManager
 from otp.otpbase import OTPGlobals
+from otp.avatar import LocalAvatar
+from panda3d.core import NodePath, CollisionTraverser
 from toontown.shtiker import ControlSettingsDialog
 from toontown.toonbase import HotkeySettings
 
 base.localAvatar = None
 base.controlManager = OTPControlManager.OTPControlManager(True)
 
-# the control manager has to provide what the dialog calls
-for method in ('setChanging', 'getChanging', 'getControlName', 'reloadHotkeys'):
+# the control manager has to provide what the dialog calls AND everything the avatar's own control
+# lifecycle calls (setupControls / enable / disable / collisions / speeds / teardown)
+for method in ('setChanging', 'getChanging', 'getControlName', 'reloadHotkeys',
+               'add', 'use', 'get', 'remove', 'enable', 'disable', 'setSpeeds', 'getSpeeds',
+               'collisionsOn', 'collisionsOff', 'placeOnFloor', 'delete', 'deleteCollisions',
+               'enableAvatarJump', 'disableAvatarJump', 'setStrafing', 'getChatDisabled',
+               'addDisabledHotkey', 'removeDisabledHotkey', 'parseHotkey', 'getKeyName'):
     assert hasattr(base.controlManager, method), method
+
+# The avatar's own control lifecycle must keep working (this crashed with
+# AttributeError: 'OTPControlManager' object has no attribute 'add')
+class FakeAvatar(NodePath):
+    def __init__(self):
+        NodePath.__init__(self, base.render.attachNewNode('fakeAvatar'))
+        self.cTrav = CollisionTraverser('base.cTrav')
+        base.pushCTrav(self.cTrav)
+        self.avatarControlsEnabled = 0
+        self.controlManager = base.controlManager
+
+    def getAirborneHeight(self):
+        return 0.0
+
+    def wantLegacyLifter(self):
+        return False
+
+    def setupAnimationEvents(self):
+        pass
+
+    def ignoreAnimationEvents(self):
+        pass
+
+    def clearPageUpDown(self):
+        pass
+
+
+avatar = FakeAvatar()
+LocalAvatar.LocalAvatar.setupControls(avatar, avatarRadius=1.4, floorOffset=OTPGlobals.FloorOffset, reach=4.0,
+                                      wallBitmask=OTPGlobals.WallBitmask, floorBitmask=OTPGlobals.FloorBitmask,
+                                      ghostBitmask=OTPGlobals.GhostBitmask)
+assert 'walk' in base.controlManager.controls, sorted(base.controlManager.controls)
+base.controlManager.use('walk', avatar)
+LocalAvatar.LocalAvatar.enableAvatarControls(avatar)
+base.controlManager.setSpeeds(OTPGlobals.ToonForwardSpeed, OTPGlobals.ToonJumpForce,
+                              OTPGlobals.ToonReverseSpeed, OTPGlobals.ToonRotateSpeed)
 
 dialog = ControlSettingsDialog.ControlSettingsDialog()
 dialog.load()
@@ -84,6 +127,7 @@ dialog._ControlSettingsDialog__changeCategory(categoryIndex)
 dialog.controls['movement'][moveSetting] = 'q'
 dialog.applyChanges()
 assert moveSetting.get() == 'q', moveSetting.get()
+assert base.controlManager.isEnabled and base.controlManager.currentControls is not None
 assert HotkeySettings.HotkeySettingsManager.data[moveSetting.CATEGORY.value][moveSetting.getSettingString()] == 'q'
 
 # reset restores the shipped defaults
@@ -92,4 +136,6 @@ assert moveSetting.get() == moveSetting.DEFAULT, moveSetting.get()
 assert moveSetting.get() == original, (moveSetting.get(), original)
 
 dialog.exit()
+LocalAvatar.LocalAvatar.disableAvatarControls(avatar)
+base.controlManager.delete()
 print('KEYBIND SETTINGS CHECKS PASSED')
